@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>:root{color-scheme:light}body{margin:0}</style>
+<title>Secret Santa draw</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A Secret Santa name picker for friends who live far apart. One person enters the names, optionally keeps certain pairs from drawing each other, and runs the draw. Each person gets a private code message to send them, and they paste it on a second tab to see who they are buying a gift for. Also called gift exchange, Kris Kringle or name draw.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=DM+Sans:wght@400;500;600&family=DM+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one narrow column. Two tabs (run the draw / I have a code). The reveal result is a berry gift tag, the only loud element. */
+:root {
+  --bg: #EEF3F1;
+  --card: #F9FBFA;
+  --fg: #14302A;
+  --muted: #4E6861;
+  --line: #C6D5CF;
+  --chip: #DFEAE6;
+  --accent: #B42A41;
+  --accent-fg: #FFFFFF;
+  --focus: #2F7F6B;
+  --display: 'Bricolage Grotesque', 'Avenir Next', system-ui, sans-serif;
+  --body: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --mono: 'DM Mono', ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0E1D19;
+    --card: #152923;
+    --fg: #E7F0EC;
+    --muted: #9DB5AC;
+    --line: #284038;
+    --chip: #1E3730;
+    --accent: #D13A53;
+    --accent-fg: #FFFFFF;
+    --focus: #6FD1B6;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0E1D19;
+  --card: #152923;
+  --fg: #E7F0EC;
+  --muted: #9DB5AC;
+  --line: #284038;
+  --chip: #1E3730;
+  --accent: #D13A53;
+  --accent-fg: #FFFFFF;
+  --focus: #6FD1B6;
+  color-scheme: dark;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body {
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 16px/1.5 var(--body);
+  padding-block: 36px 64px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+}
+.wrap { max-width: 640px; margin: 0 auto; display: grid; gap: 28px; }
+h1, h2 { font-family: var(--display); font-weight: 700; margin: 0; text-wrap: balance; letter-spacing: -0.01em; }
+h1 { font-size: clamp(2rem, 7vw, 2.75rem); line-height: 1.05; }
+h2 { font-size: 1.2rem; line-height: 1.2; }
+p { margin: 0; }
+.lede { color: var(--muted); max-width: 52ch; margin-top: 10px; }
+.muted { color: var(--muted); font-size: 0.9rem; }
+.eyebrow { font: 500 0.75rem/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--muted); margin-bottom: 12px; }
+
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+.tab {
+  appearance: none; background: none; border: 0; border-bottom: 3px solid transparent;
+  color: var(--muted); font: 600 0.95rem var(--body); padding: 10px 14px; margin-bottom: -1px; cursor: pointer;
+}
+.tab[aria-selected="true"] { color: var(--fg); border-bottom-color: var(--accent); }
+
+.panel { display: grid; gap: 32px; min-width: 0; }
+.group { display: grid; gap: 12px; min-width: 0; }
+.row { display: flex; gap: 8px; flex-wrap: wrap; }
+.row > .grow { flex: 1 1 180px; min-width: 0; }
+
+input[type="text"], select, textarea {
+  width: 100%; min-width: 0; padding: 12px 14px; font: inherit; color: var(--fg);
+  background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+}
+textarea { resize: vertical; min-height: 96px; font-family: var(--mono); font-size: 0.9rem; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 0.8; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.btn {
+  appearance: none; cursor: pointer; font: 600 0.95rem var(--body); padding: 12px 18px;
+  border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--fg);
+  text-decoration: none; display: inline-flex; align-items: center; justify-content: center; line-height: 1.2;
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+.btn.big { padding: 15px 22px; font-size: 1.05rem; width: 100%; }
+.btn.small { padding: 8px 12px; font-size: 0.85rem; }
+.btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+
+.chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--chip); border-radius: 999px; padding: 4px 4px 4px 14px; font-weight: 500; max-width: 100%; }
+.chip span { overflow-wrap: anywhere; }
+.chip button {
+  appearance: none; border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  width: 28px; height: 28px; border-radius: 50%; font: 600 1.1rem/1 var(--body);
+}
+.chip button:hover { background: var(--line); color: var(--fg); }
+.pair { font-weight: 500; }
+.pair i { font-style: normal; color: var(--muted); padding-inline: 4px; }
+
+.listhead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.linkbtn { appearance: none; border: 0; background: none; padding: 0; color: var(--accent); font: 600 0.9rem var(--body); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+:root[data-theme="dark"] .linkbtn { color: #FF8A9B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .linkbtn { color: #FF8A9B; } }
+
+.status { min-height: 1.4em; font-size: 0.92rem; color: var(--muted); }
+.status.err { color: var(--accent); font-weight: 600; }
+:root[data-theme="dark"] .status.err { color: #FF8A9B; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .status.err { color: #FF8A9B; } }
+
+.sendlist { list-style: none; margin: 0; padding: 0; display: grid; border-top: 1px solid var(--line); }
+.sendlist li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.sendlist .who { font-weight: 600; overflow-wrap: anywhere; min-width: 0; flex: 1 1 120px; }
+.sendlist .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.fallback { flex-basis: 100%; }
+.fallback textarea { min-height: 120px; font-family: var(--body); font-size: 0.9rem; }
+
+.tag {
+  position: relative; background: var(--accent); color: var(--accent-fg);
+  padding: 30px 28px 30px 68px;
+  clip-path: polygon(30px 0, 100% 0, 100% 100%, 30px 100%, 0 50%);
+  display: grid; gap: 6px; min-width: 0;
+}
+.tag::before { content: ""; position: absolute; left: 34px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: var(--bg); }
+.tag .hi { font: 500 0.8rem/1.2 var(--mono); letter-spacing: 0.1em; text-transform: uppercase; opacity: 0.9; }
+.tag .for { font-size: 1rem; }
+.tag .target { font: 700 clamp(2rem, 9vw, 3rem)/1.05 var(--display); overflow-wrap: anywhere; }
+.tag .tnote { margin-top: 8px; font-size: 0.95rem; overflow-wrap: anywhere; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .tag { animation: lift 0.35s ease-out; }
+  @keyframes lift { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+}
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <header>
+    <p class="eyebrow">Gift exchange</p>
+    <h1>Secret Santa draw</h1>
+    <p class="lede">Run the draw once, then send each person their own private code. Nobody sees who got whom, not even you.</p>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Mode">
+    <button class="tab" role="tab" id="tab-draw" aria-controls="panel-draw" aria-selected="true" type="button">Run the draw</button>
+    <button class="tab" role="tab" id="tab-reveal" aria-controls="panel-reveal" aria-selected="false" type="button">I have a code</button>
+  </div>
+
+  <section class="panel" id="panel-draw" role="tabpanel" aria-labelledby="tab-draw">
+    <div class="group">
+      <div class="listhead">
+        <h2>Who is playing</h2>
+        <button class="linkbtn" id="clearNames" type="button">Clear all</button>
+      </div>
+      <form class="row" id="addForm" autocomplete="off">
+        <div class="grow"><input type="text" id="nameInput" maxlength="40" placeholder="Type a name, or a few separated by commas" aria-label="Add a name"></div>
+        <button class="btn primary" type="submit">Add</button>
+      </form>
+      <ul class="chips" id="nameList"></ul>
+      <p class="muted" id="nameHint"></p>
+    </div>
+
+    <div class="group">
+      <h2>Keep these two apart</h2>
+      <p class="muted">Optional. Couples or housemates who should not draw each other.</p>
+      <div class="row">
+        <div class="grow"><select id="ruleA" aria-label="First person"></select></div>
+        <div class="grow"><select id="ruleB" aria-label="Second person"></select></div>
+        <button class="btn" id="addRule" type="button">Add rule</button>
+      </div>
+      <ul class="chips" id="ruleList"></ul>
+    </div>
+
+    <div class="group">
+      <h2>What goes in each message</h2>
+      <div>
+        <label class="muted" for="noteInput">Note for everyone</label>
+        <input type="text" id="noteInput" maxlength="140" placeholder="Budget RM50. Gifts open on 24 Dec.">
+      </div>
+      <div>
+        <label class="muted" for="linkInput">Link to this page</label>
+        <input type="text" id="linkInput" maxlength="300" placeholder="Paste this page's link so friends can open it">
+      </div>
+    </div>
+
+    <div class="group">
+      <button class="btn primary big" id="drawBtn" type="button">Draw names</button>
+      <p class="status" id="drawStatus" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="group" id="sendGroup" hidden>
+      <h2>Send each person their code</h2>
+      <p class="muted">Each message has a private code and a link to the reveal tab. Send it to that person only. This list never shows who drew whom.</p>
+      <ul class="sendlist" id="sendList"></ul>
+    </div>
+  </section>
+
+  <section class="panel" id="panel-reveal" role="tabpanel" aria-labelledby="tab-reveal" hidden>
+    <div class="group">
+      <h2>Find out who you got</h2>
+      <p class="muted">Paste the code you were sent. You can paste the whole message.</p>
+      <label class="muted" for="codeInput">Your code</label>
+      <textarea id="codeInput" spellcheck="false" autocomplete="off" placeholder="Paste here"></textarea>
+      <button class="btn primary big" id="showBtn" type="button">Show my match</button>
+      <p class="status" id="revealStatus" role="status" aria-live="polite"></p>
+    </div>
+    <div class="group" id="tagGroup" hidden>
+      <div class="tag" id="tag">
+        <div class="hi" id="tagHi"></div>
+        <div class="for">You are Secret Santa for</div>
+        <div class="target" id="tagTarget"></div>
+        <div class="tnote" id="tagNote"></div>
+      </div>
+      <button class="btn" id="hideBtn" type="button">Hide it again</button>
+    </div>
+  </section>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var STORE = 'santa-draw-v1';
+  var EXAMPLES = ['Aisha', 'Wei Jie', 'Priya', 'Daniel'];
+
+  var state = { names: EXAMPLES.slice(), rules: [], examples: true, sent: [] };
+
+  /* ---------- storage (convenience only, never the draw result) ---------- */
+  function load() {
+    try {
+      var raw = localStorage.getItem(STORE);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (Array.isArray(d.names) && d.names.length) {
+        state.names = d.names.filter(function (n) { return typeof n === 'string'; }).slice(0, 40);
+        state.rules = Array.isArray(d.rules) ? d.rules.filter(function (r) { return Array.isArray(r) && r.length === 2 && state.names.indexOf(r[0]) > -1 && state.names.indexOf(r[1]) > -1; }) : [];
+        state.examples = false;
+      }
+      if (typeof d.note === 'string') $('noteInput').value = d.note;
+      if (typeof d.link === 'string') $('linkInput').value = d.link;
+    } catch (e) { /* ignore */ }
+  }
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({
+        names: state.examples ? [] : state.names, rules: state.rules,
+        note: $('noteInput').value, link: $('linkInput').value
+      }));
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- helpers ---------- */
+  function shuffle(a) {
+    a = a.slice();
+    for (var i = a.length - 1; i > 0; i--) {
+      var j = Math.floor(Math.random() * (i + 1));
+      var t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  function randBytes(n) {
+    var b = new Uint8Array(n);
+    try { crypto.getRandomValues(b); } catch (e) { for (var i = 0; i < n; i++) b[i] = Math.floor(Math.random() * 256); }
+    return b;
+  }
+  function toB64u(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function fromB64u(str) {
+    str = str.replace(/-/g, '+').replace(/_/g, '/');
+    while (str.length % 4) str += '=';
+    var bin = atob(str), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  /* The code scrambles the pairing so it cannot be read by eye. It is meant to stop casual peeking, not a determined attacker. */
+  function encode(obj) {
+    var data = new TextEncoder().encode(JSON.stringify(obj));
+    var key = randBytes(6);
+    var out = new Uint8Array(6 + data.length + 1);
+    var sum = 0;
+    out.set(key, 0);
+    for (var i = 0; i < data.length; i++) { out[6 + i] = data[i] ^ key[i % 6]; sum = (sum + data[i]) & 255; }
+    out[out.length - 1] = sum ^ key[0];
+    return toB64u(out);
+  }
+  function decode(str) {
+    try {
+      var bytes = fromB64u(str);
+      if (bytes.length < 9) return null;
+      var key = bytes.slice(0, 6), data = new Uint8Array(bytes.length - 7), sum = 0;
+      for (var i = 0; i < data.length; i++) { data[i] = bytes[6 + i] ^ key[i % 6]; sum = (sum + data[i]) & 255; }
+      if ((sum ^ key[0]) !== bytes[bytes.length - 1]) return null;
+      var obj = JSON.parse(new TextDecoder().decode(data));
+      if (!obj || typeof obj.g !== 'string' || typeof obj.r !== 'string') return null;
+      return obj;
+    } catch (e) { return null; }
+  }
+  function findCode(text) {
+    var tokens = (text.match(/[A-Za-z0-9_-]{16,}/g) || []).sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < tokens.length; i++) {
+      var obj = decode(tokens[i]);
+      if (obj) return obj;
+    }
+    return null;
+  }
+
+  /* ---------- names ---------- */
+  function sameName(a, b) { return a.toLowerCase() === b.toLowerCase(); }
+  function hasName(n) { return state.names.some(function (x) { return sameName(x, n); }); }
+
+  function addNames(raw) {
+    var parts = raw.split(/[,\n]/).map(function (s) { return s.trim().replace(/\s+/g, ' '); }).filter(Boolean);
+    if (!parts.length) return;
+    if (state.examples) { state.names = []; state.rules = []; state.examples = false; }
+    var skipped = 0;
+    parts.forEach(function (p) {
+      if (hasName(p) || state.names.length >= 40) { skipped++; return; }
+      state.names.push(p);
+    });
+    invalidateResults();
+    renderAll();
+    save();
+    if (skipped) setStatus('drawStatus', skipped + (skipped === 1 ? ' name was' : ' names were') + ' skipped because it was a duplicate or the list is full.', false);
+  }
+  function removeName(n) {
+    state.names = state.names.filter(function (x) { return x !== n; });
+    state.rules = state.rules.filter(function (r) { return r[0] !== n && r[1] !== n; });
+    if (!state.names.length) state.examples = false;
+    invalidateResults();
+    renderAll();
+    save();
+  }
+
+  function renderNames() {
+    var ul = $('nameList');
+    ul.textContent = '';
+    state.names.forEach(function (n) {
+      var li = document.createElement('li'); li.className = 'chip';
+      var s = document.createElement('span'); s.textContent = n;
+      var b = document.createElement('button'); b.type = 'button'; b.textContent = '\u00D7';
+      b.setAttribute('aria-label', 'Remove ' + n);
+      b.addEventListener('click', function () { removeName(n); });
+      li.appendChild(s); li.appendChild(b); ul.appendChild(li);
+    });
+    var hint = $('nameHint');
+    var c = state.names.length;
+    if (state.examples) hint.textContent = 'These are example names. Adding your own replaces them.';
+    else if (c < 3) hint.textContent = c + (c === 1 ? ' person' : ' people') + ' so far. You need at least 3.';
+    else hint.textContent = c + ' people playing.';
+    $('clearNames').hidden = !state.names.length;
+  }
+
+  /* ---------- rules ---------- */
+  function fillSelect(sel, keep) {
+    sel.textContent = '';
+    state.names.forEach(function (n) {
+      var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o);
+    });
+    if (keep && state.names.indexOf(keep) > -1) sel.value = keep;
+  }
+  function renderRules() {
+    var a = $('ruleA').value, b = $('ruleB').value;
+    fillSelect($('ruleA'), a);
+    fillSelect($('ruleB'), b);
+    if (state.names.length > 1 && $('ruleA').value === $('ruleB').value && !b) $('ruleB').selectedIndex = 1;
+    $('addRule').disabled = state.names.length < 2;
+    var ul = $('ruleList');
+    ul.textContent = '';
+    state.rules.forEach(function (r, idx) {
+      var li = document.createElement('li'); li.className = 'chip';
+      var s = document.createElement('span'); s.className = 'pair';
+      s.appendChild(document.createTextNode(r[0]));
+      var i = document.createElement('i'); i.textContent = 'and'; s.appendChild(i);
+      s.appendChild(document.createTextNode(r[1]));
+      var btn = document.createElement('button'); btn.type = 'button'; btn.textContent = '\u00D7';
+      btn.setAttribute('aria-label', 'Remove rule for ' + r[0] + ' and ' + r[1]);
+      btn.addEventListener('click', function () { state.rules.splice(idx, 1); invalidateResults(); renderRules(); save(); });
+      li.appendChild(s); li.appendChild(btn); ul.appendChild(li);
+    });
+  }
+  function addRule() {
+    var a = $('ruleA').value, b = $('ruleB').value;
+    if (!a || !b) return;
+    if (a === b) { setStatus('drawStatus', 'Pick two different people for a rule.', true); return; }
+    var exists = state.rules.some(function (r) { return (r[0] === a && r[1] === b) || (r[0] === b && r[1] === a); });
+    if (!exists) state.rules.push([a, b]);
+    invalidateResults();
+    renderRules();
+    save();
+  }
+
+  /* ---------- draw ---------- */
+  function solve(names, rules) {
+    var banned = {};
+    rules.forEach(function (r) { banned[r[0] + '\u0000' + r[1]] = true; banned[r[1] + '\u0000' + r[0]] = true; });
+    function ok(g, r) { return g !== r && !banned[g + '\u0000' + r]; }
+    var order = shuffle(names), used = {}, map = {}, nodes = 0;
+    function go(i) {
+      if (i === order.length) return true;
+      var g = order[i];
+      var cands = shuffle(names.filter(function (r) { return !used[r] && ok(g, r); }));
+      for (var k = 0; k < cands.length; k++) {
+        if (++nodes > 200000) return false;
+        used[cands[k]] = true; map[g] = cands[k];
+        if (go(i + 1)) return true;
+        used[cands[k]] = false; delete map[g];
+      }
+      return false;
+    }
+    return go(0) ? map : null;
+  }
+
+  var confirmTimer = null, confirming = false;
+  function resetConfirm() { confirming = false; clearTimeout(confirmTimer); $('drawBtn').textContent = state.sent.length ? 'Draw again' : 'Draw names'; }
+
+  function onDraw() {
+    if (state.names.length < 3) { setStatus('drawStatus', 'Add at least 3 people to run the draw.', true); return; }
+    if (state.sent.length && !confirming) {
+      confirming = true;
+      $('drawBtn').textContent = 'Tap again to replace every code';
+      setStatus('drawStatus', 'Codes you already sent will still show the old match, so you would need to send everyone a new one.', false);
+      confirmTimer = setTimeout(function () { resetConfirm(); setStatus('drawStatus', '', false); }, 6000);
+      return;
+    }
+    var map = solve(state.names, state.rules);
+    if (!map) { setStatus('drawStatus', 'No draw is possible with these rules. Remove a rule and try again.', true); resetConfirm(); return; }
+    var note = $('noteInput').value.trim();
+    state.sent = state.names.map(function (n) {
+      return { name: n, code: encode({ v: 1, g: n, r: map[n], n: note }) };
+    });
+    map = null;
+    resetConfirm();
+    setStatus('drawStatus', 'Done. The pairings are hidden. Send each person their message below.', false);
+    renderSend();
+    save();
+  }
+  function invalidateResults() {
+    if (!state.sent.length) return;
+    state.sent = [];
+    resetConfirm();
+    renderSend();
+    setStatus('drawStatus', 'The list of players changed, so please draw again.', false);
+  }
+
+  /* ---------- messages ---------- */
+  function pageLink() {
+    var l = $('linkInput').value.trim();
+    if (!l) return '';
+    if (/^https?:\/\//i.test(l)) return l.replace(/#.*$/, '') + '#reveal';
+    return l;
+  }
+  function messageFor(item) {
+    var link = pageLink();
+    var lines = ['Hi ' + item.name + ', it is Secret Santa time!', ''];
+    lines.push(link ? 'Open this page: ' + link : 'Open the Secret Santa page I shared with you.');
+    lines.push('Paste this code to see who you are buying for:');
+    lines.push('');
+    lines.push(item.code);
+    lines.push('');
+    var note = $('noteInput').value.trim();
+    if (note) lines.push(note);
+    lines.push('Keep it secret!');
+    return lines.join('\n');
+  }
+  function renderSend() {
+    var g = $('sendGroup'), ul = $('sendList');
+    ul.textContent = '';
+    g.hidden = !state.sent.length;
+    state.sent.forEach(function (item) {
+      var li = document.createElement('li');
+      var who = document.createElement('span'); who.className = 'who'; who.textContent = item.name;
+      var acts = document.createElement('span'); acts.className = 'acts';
+
+      var copy = document.createElement('button'); copy.type = 'button'; copy.className = 'btn small'; copy.textContent = 'Copy message';
+      var wa = document.createElement('a'); wa.className = 'btn small'; wa.textContent = 'WhatsApp';
+      wa.target = '_blank'; wa.rel = 'noopener noreferrer';
+      wa.addEventListener('click', function () { wa.href = 'https://wa.me/?text=' + encodeURIComponent(messageFor(item)); });
+      wa.href = 'https://wa.me/?text=' + encodeURIComponent(messageFor(item));
+
+      var fb = document.createElement('div'); fb.className = 'fallback'; fb.hidden = true;
+      var ta = document.createElement('textarea'); ta.readOnly = true; fb.appendChild(ta);
+
+      copy.addEventListener('click', function () {
+        var text = messageFor(item);
+        function fallback() { ta.value = text; fb.hidden = false; ta.focus(); ta.select(); copy.textContent = 'Select and copy below'; }
+        function done() { copy.textContent = 'Copied'; setTimeout(function () { copy.textContent = 'Copy message'; }, 1800); }
+        try {
+          navigator.clipboard.writeText(text).then(done, fallback);
+        } catch (e) { fallback(); }
+      });
+      acts.appendChild(copy); acts.appendChild(wa);
+      li.appendChild(who); li.appendChild(acts); li.appendChild(fb);
+      ul.appendChild(li);
+    });
+  }
+
+  /* ---------- reveal ---------- */
+  function onShow() {
+    var text = $('codeInput').value.trim();
+    if (!text) { setStatus('revealStatus', 'Paste your code first.', true); return; }
+    var obj = findCode(text);
+    if (!obj) { setStatus('revealStatus', 'That code did not work. Copy the whole code again, with nothing cut off.', true); $('tagGroup').hidden = true; return; }
+    setStatus('revealStatus', '', false);
+    $('tagHi').textContent = 'Hi ' + obj.g;
+    $('tagTarget').textContent = obj.r;
+    $('tagNote').textContent = obj.n || '';
+    $('tagNote').hidden = !obj.n;
+    $('tagGroup').hidden = false;
+  }
+  function onHide() { $('tagGroup').hidden = true; $('codeInput').value = ''; setStatus('revealStatus', '', false); }
+
+  /* ---------- ui plumbing ---------- */
+  function setStatus(id, text, isErr) { var el = $(id); el.textContent = text; el.className = 'status' + (isErr ? ' err' : ''); }
+  function renderAll() { renderNames(); renderRules(); }
+
+  function show(which) {
+    var reveal = which === 'reveal';
+    $('panel-draw').hidden = reveal;
+    $('panel-reveal').hidden = !reveal;
+    $('tab-draw').setAttribute('aria-selected', String(!reveal));
+    $('tab-reveal').setAttribute('aria-selected', String(reveal));
+  }
+  function route() { show(location.hash.replace('#', '') === 'reveal' ? 'reveal' : 'draw'); }
+  function go(which) { show(which); try { location.hash = which; } catch (e) { /* ignore */ } }
+
+  $('addForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    addNames($('nameInput').value);
+    $('nameInput').value = '';
+    $('nameInput').focus();
+  });
+  $('clearNames').addEventListener('click', function () {
+    state.names = []; state.rules = []; state.examples = false;
+    invalidateResults(); renderAll(); save();
+    $('nameInput').focus();
+  });
+  $('addRule').addEventListener('click', addRule);
+  $('drawBtn').addEventListener('click', onDraw);
+  $('showBtn').addEventListener('click', onShow);
+  $('hideBtn').addEventListener('click', onHide);
+  $('tab-draw').addEventListener('click', function () { go('draw'); });
+  $('tab-reveal').addEventListener('click', function () { go('reveal'); });
+  $('noteInput').addEventListener('input', function () { save(); if (state.sent.length) renderSend(); });
+  $('linkInput').addEventListener('input', function () { save(); if (state.sent.length) renderSend(); });
+  window.addEventListener('hashchange', route);
+
+  load();
+  renderAll();
+  renderSend();
+  route();
+})();
+</script>
+
+</body>
+</html>
